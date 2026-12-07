@@ -1,0 +1,10 @@
+# SWE 307 Project 4 – RAG platform (Python 3.11). Install:  pip install -r requirements.txt
+docling==2.156.0                  # PDF → Markdown conversion (IBM)
+langchain==1.5.2
+langchain-core==1.9.2
+langchain-text-splitters==1.2.0   # chunking
+langchain-ollama==1.2.0           # qwen3-embedding + llama3.2 via Ollama
+langchain-chroma==1.2.0
+chromadb==1.5.9                   # vector database (embedded, no server/Docker needed)
+ollama==0.6.5                     # Ollama Python client (health checks)
+rank-bm25==0.2.2                  # keyword search for hybrid retrieval
