@@ -63,7 +63,6 @@ To add more documents, drop more PDFs into `data/` and run `python ingest.py` ag
 | `evaluate.py` | Test questions → retrieval hit-rate and answer accuracy |
 | `data/markdown/` | Docling output (`.md`) and the exact chunks that were embedded (`.chunks.jsonl`) |
 | `chroma_db/` | The vector database (created by `ingest.py`) |
-| `REPORT.md` / `REPORT.pdf` | Explain-like-I'm-5 technical report |
 
 ## Results (`evaluate.py`, k = 6)
 
