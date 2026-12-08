@@ -10,6 +10,25 @@ Question ─► qwen3-embedding (+ BM25) ─► top-k chunks ──────�
 
 Everything runs **locally**: no Docker, no cloud, and no API keys. ChromaDB runs *embedded* inside Python and stores its data in `chroma_db/`. Ollama runs as a normal Windows app.
 
+## Architecture (web version)
+
+```
+ Browser ──►  React UI (Vite)                       frontend/
+   │           served by Spring Boot as static files
+   ▼  /api/*
+ Spring Boot 4.2 backend  :8080                      backend/
+   • REST API + validation + error handling (problem details)
+   • question history in H2 (file database, no server)
+   • system status (backend + engine + Ollama + ChromaDB)
+   │  HTTP (localhost only)
+   ▼
+ Python RAG engine (FastAPI)  :8001                  rag_api.py
+   • Docling → LangChain chunking → qwen3-embedding → ChromaDB
+   • hybrid retrieval (vector + BM25) → Llama 3.2 via Ollama :11434
+```
+
+The AI work stays in Python: Docling and the LangChain / Chroma tooling are Python libraries. Spring Boot is the application backend the UI talks to.
+
 | Spec | Used |
 |---|---|
 | Input PDF | `data/SAU-EğitimÖğretimYönetmeliği.pdf` |
@@ -31,9 +50,51 @@ ollama pull qwen3-embedding:0.6b
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+
+# 3. For the web version: JDK 21 and Node.js
+winget install EclipseAdoptium.Temurin.21.JDK
+winget install OpenJS.NodeJS.LTS
 ```
 
-## Run
+## Run the web version (recommended for the demo)
+
+```powershell
+.\start.ps1
+```
+
+`start.ps1` ingests the PDF if the vector DB is missing, and builds the React UI and the Spring Boot jar if they are missing. It then starts the Python engine and Spring Boot in two new windows and opens **http://localhost:8080**.
+
+| UI tab | Shows |
+|---|---|
+| **Ask** | Answer, quoted evidence (KANIT), and the source chunks with scores. The evidence is highlighted inside the chunk |
+| **Compare retrieval** | One question through vector, MMR and hybrid search, side by side. The expected article is highlighted |
+| **Documents** | Ingested PDFs. Upload a new PDF (runs the full pipeline) or re-ingest one |
+| **Chunk explorer** | Every chunk stored in ChromaDB, filterable |
+| **History** | Past questions, stored by Spring Boot in H2 |
+
+Rebuild after code changes:
+
+```powershell
+cd frontend; npm run build; cd ..                   # React → backend/src/main/resources/static
+cd backend; .\mvnw.cmd -DskipTests package; cd ..   # Spring Boot jar (needs JAVA_HOME = JDK 21)
+```
+
+For UI development, run `npm run dev` in `frontend/` and open http://localhost:5173. It hot-reloads and proxies `/api` to Spring Boot.
+
+### REST API (Spring Boot, :8080)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/status` | Health of backend, engine, Ollama models, ChromaDB + statistics |
+| POST | `/api/ask` | `{question, k, mode}` → answer, evidence, sources, timings (saved to history) |
+| POST | `/api/retrieve` | Retrieval only (no LLM) |
+| POST | `/api/compare` | Retrieval with vector, MMR and hybrid modes side by side |
+| GET / POST | `/api/documents` | List documents / upload a PDF (multipart `file`) |
+| POST | `/api/documents/{name}/reingest` | Re-run the pipeline for one PDF |
+| GET | `/api/chunks?source=&q=&limit=` | Browse stored chunks |
+| GET / DELETE | `/api/history` | Question history |
+
+## Run from the command line (no web UI)
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -61,6 +122,10 @@ To add more documents, drop more PDFs into `data/` and run `python ingest.py` ag
 | `ingest.py` | Ingestion pipeline |
 | `query.py` | Query pipeline / chat CLI |
 | `evaluate.py` | Test questions → retrieval hit-rate and answer accuracy |
+| `rag_api.py` | FastAPI wrapper of the engine for Spring Boot (`python rag_api.py`, :8001, docs at `/docs`) |
+| `backend/` | Spring Boot 4.2 (Java 21): `api/` REST controller + error handler, `engine/` engine client + DTOs, `history/` JPA entity + repository |
+| `frontend/` | React 19 + Vite: `src/App.jsx`, `src/components/*Tab.jsx` |
+| `start.ps1` | One-command start of the whole web platform |
 | `data/markdown/` | Docling output (`.md`) and the exact chunks that were embedded (`.chunks.jsonl`) |
 | `chroma_db/` | The vector database (created by `ingest.py`) |
 

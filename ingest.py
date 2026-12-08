@@ -138,6 +138,36 @@ def ingest_chunks(vs, chunks: List[Document], source: str, batch: int = 16) -> N
     print(f"\n  ✔ stored {len(chunks)} vectors in {time.perf_counter() - t:.1f}s")
 
 
+def ingest_pdf(pdf: Path, vs, reconvert: bool = False) -> dict:
+    """Run the whole ingestion pipeline for one PDF and return timing stats."""
+    print(f"\n▶ {pdf.name}")
+    t0 = time.perf_counter()
+    markdown = convert_pdf(pdf, reconvert)
+    t1 = time.perf_counter()
+    chunks = chunk_markdown(markdown, source=pdf.name)
+    if not chunks:
+        raise ValueError(f"No text could be extracted from {pdf.name}")
+    sizes = [len(c.page_content) for c in chunks]
+    print(f"  ✔ {len(chunks)} chunks (avg {sum(sizes) // len(sizes)} chars, max {max(sizes)})")
+
+    # Save the chunks so you can inspect exactly what was embedded.
+    preview = config.MARKDOWN_DIR / f"{pdf.stem}.chunks.jsonl"
+    with preview.open("w", encoding="utf-8") as f:
+        for c in chunks:
+            f.write(json.dumps({"metadata": c.metadata, "text": c.page_content}, ensure_ascii=False) + "\n")
+
+    t2 = time.perf_counter()
+    ingest_chunks(vs, chunks, source=pdf.name)
+    t3 = time.perf_counter()
+    return {
+        "source": pdf.name,
+        "markdown_chars": len(markdown),
+        "chunks": len(chunks),
+        "conversion_ms": round((t1 - t0) * 1000),
+        "embedding_ms": round((t3 - t2) * 1000),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("pdfs", nargs="*", type=Path, help="PDF files (default: every *.pdf in data/)")
@@ -160,19 +190,7 @@ def main() -> None:
     vs = get_vectorstore(client)
 
     for pdf in pdfs:
-        print(f"\n▶ {pdf.name}")
-        markdown = convert_pdf(pdf, args.reconvert)
-        chunks = chunk_markdown(markdown, source=pdf.name)
-        sizes = [len(c.page_content) for c in chunks]
-        print(f"  ✔ {len(chunks)} chunks (avg {sum(sizes) // len(sizes)} chars, max {max(sizes)})")
-
-        # Save the chunks so you can inspect exactly what was embedded.
-        preview = config.MARKDOWN_DIR / f"{pdf.stem}.chunks.jsonl"
-        with preview.open("w", encoding="utf-8") as f:
-            for c in chunks:
-                f.write(json.dumps({"metadata": c.metadata, "text": c.page_content}, ensure_ascii=False) + "\n")
-
-        ingest_chunks(vs, chunks, source=pdf.name)
+        ingest_pdf(pdf, vs, args.reconvert)
 
     print(f"\n✔ Done. Collection '{config.COLLECTION}' now holds {vs._collection.count()} vectors "
           f"in {config.CHROMA_DIR.relative_to(config.ROOT)}/")
